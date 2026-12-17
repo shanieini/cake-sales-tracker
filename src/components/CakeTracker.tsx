@@ -8,7 +8,6 @@ import {
   CalendarIcon,
   ChevronLeftIcon,
   ListIcon,
-  LogOutIcon,
   PiggyBankIcon,
   PlusIcon,
   ReceiptIcon,
@@ -27,7 +26,6 @@ import SaleCelebration from "@/components/SaleCelebration";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useToday } from "@/hooks/use-today";
-import { logout } from "@/lib/auth";
 import { SALE_POPUP_ENABLED } from "@/lib/features";
 import {
   pickCelebrationTitle,
@@ -176,16 +174,6 @@ export default function CakeTracker({
             {s.soldSoFar(summary.allTimeCount)}
           </p>
         </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label={s.logout}
-          onClick={logout}
-          className="shrink-0 text-muted hover:text-foreground"
-        >
-          <LogOutIcon className="size-4" />
-        </Button>
       </div>
 
       <div className="flex items-center gap-2">

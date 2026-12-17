@@ -108,13 +108,10 @@ export const cakeStrings = {
     "ברגע שתירשמו מכירות או הוצאות, יופיע כאן דוח רווח לפי חודשים ושנים.",
   netLabel: "נטו",
   revenueLabel: "הכנסות",
-  loginTitle: "התחברות",
-  loginSubtitle: "היכנסו כדי לראות את הנתונים שלכם",
-  username: "שם משתמש",
-  password: "סיסמה",
-  login: "כניסה",
-  errorLogin: "שם משתמש או סיסמה שגויים.",
-  logout: "התנתקות",
+  // Shown only if the app's one automatic sign-in fails outright (e.g. the
+  // account got deleted or its password changed in Supabase) — there's no
+  // login form to show a more specific error on.
+  errorLogin: "שגיאה בהתחברות לאפליקציה.",
 } as const;
 
 /** Fixed to the Israeli shekel — no picker, no per-device setting. */

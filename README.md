@@ -2,10 +2,11 @@
 
 A Hebrew, mobile-first app for a home baker to log cake sales, track
 expenses, and see a monthly/yearly sales report — built with Next.js 16,
-Tailwind, and Supabase. Each account's data (sales, cake types, expenses) is
-private to that account; there's no self-serve sign-up, an admin creates
-each account directly in the Supabase dashboard (see
-[Adding a user](#adding-a-user) below).
+Tailwind, and Supabase. Data lives in a real per-account Supabase backend
+rather than just the browser, but there's no login screen: only one person
+(Ido) uses this app, so it silently signs in as that one account on open
+(see [Changing the account](#changing-the-account) below) instead of asking
+for a username/password every time.
 
 Started life as a mini-app bolted onto an unrelated trip-planner repo (a
 convenient, already-set-up scaffold); this is that app pulled out into its
@@ -23,8 +24,8 @@ Open [http://localhost:3000](http://localhost:3000).
 
 This needs a Supabase project first — see [Setting up Supabase](#setting-up-supabase)
 below. Without `NEXT_PUBLIC_SUPABASE_URL`/`NEXT_PUBLIC_SUPABASE_ANON_KEY` set,
-the app throws as soon as it tries to talk to Supabase (login, or any data
-read/write).
+the app throws as soon as it tries to talk to Supabase (the automatic
+sign-in, or any data read/write).
 
 ## Setting up Supabase
 
@@ -39,27 +40,33 @@ read/write).
    NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
    NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
    ```
-5. Add at least one user (see below) before logging in — there's no
-   sign-up screen.
+5. Create the one account the app signs in as (see
+   [Changing the account](#changing-the-account) below) before opening the
+   app — there's no login screen or sign-up flow to create it from.
 
-### Adding a user
+### Changing the account
 
-There's no in-app sign-up — accounts are created by the admin, directly in
-Supabase:
+The app has no login form — `src/lib/auth.ts` has one hardcoded
+username/password (currently `ido` / see that file) and signs in as that
+account automatically on every load, the same tradeoff the original
+client-side-only check made (this is a convenience gate, not real access
+control: the password sits in the client bundle). To change the username or
+password:
 
-1. Supabase dashboard → **Authentication → Users → Add user**.
-2. For the **Email** field, use `<username>@cake-sales-tracker.local`
-   (lowercase) — the login screen only asks for a username, so
-   `src/lib/auth.ts` maps it to this fake address under the hood. It's
-   never emailed, so any domain works as long as it's consistent.
-3. Set a password, and turn on **Auto Confirm User** (there's no email
-   flow here to confirm it another way).
-4. Tell the person their username and password. They log in with those,
-   exactly like before.
+1. Supabase dashboard → **Authentication → Users**.
+2. Edit the existing user (or delete it and **Add user** → **Create new
+   user**).
+3. **Email**: `<new-username>@cake-sales-tracker.local` (lowercase) — the
+   app only ever deals in a plain username, so `src/lib/auth.ts` maps it to
+   this fake address under the hood. It's never emailed, so any domain
+   works as long as it's consistent. Turn on **Auto Confirm User** if
+   creating a new one.
+4. Update `AUTO_USERNAME`/`AUTO_PASSWORD` in `src/lib/auth.ts` to match, and
+   redeploy.
 
-Each account's data is completely separate (row-level security keyed on
-`auth.uid()`) — there's no shared workspace or way for one account to see
-another's sales/expenses/types.
+This app is built for one account only — there's nowhere for a second
+person to type in their own username/password anymore. Supporting more than
+one account again would mean bringing back a login form.
 
 ## Installing it on a phone
 
@@ -74,12 +81,15 @@ because as far as the OS is concerned it now is one.
 
 ## How it's put together
 
-- **Real accounts, real backend, per-account data.** `src/lib/auth.ts` signs
-  in against Supabase Auth (a login screen, no sign-up — see
-  [Adding a user](#adding-a-user)); `src/lib/store.ts` reads/writes sales,
-  cake types, and expenses straight to Supabase tables, scoped to the
-  signed-in account by row-level security (`supabase/schema.sql`). Both are
-  still exposed as `useSyncExternalStore` stores (the same shape as
+- **Real backend, no login screen.** `src/lib/auth.ts` silently signs in
+  against Supabase Auth with one hardcoded account on load — see
+  [Changing the account](#changing-the-account) — instead of showing a
+  login form; `AuthGate.tsx` renders nothing while that's in flight (it's
+  near-instant) and only shows an error if the automatic sign-in itself
+  fails. `src/lib/store.ts` reads/writes sales, cake types, and expenses
+  straight to Supabase tables, scoped to the signed-in account by row-level
+  security (`supabase/schema.sql`). Both are still exposed as
+  `useSyncExternalStore` stores (the same shape as
   `useIsDesktop`), so every add/edit/delete anywhere in the tree re-renders
   every reader without prop-drilling or a context provider — writes update
   the in-memory cache immediately and only roll back if the Supabase
@@ -213,10 +223,10 @@ here).
 
 - Multiple currencies — right now everything is a fixed `₪`
   (`CAKE_CURRENCY` in `src/lib/strings.ts`).
-- Self-serve sign-up / password reset — right now the admin creates every
-  account by hand in the Supabase dashboard (see
-  [Adding a user](#adding-a-user)); fine for a handful of accounts, not for
-  many.
+- A real login screen / multiple accounts — right now the app is
+  single-account by design (see
+  [Changing the account](#changing-the-account)); bringing back a login
+  form would be the way to support more than one person again.
 - Customer/order tracking: who ordered what, and a pickup date.
 - A monthly/yearly report for expenses alone, mirroring `/report`'s
   cake-type breakdown but by expense category — `/profit` covers the

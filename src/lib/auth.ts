@@ -7,21 +7,25 @@ import { setStoresUser } from "./store";
 import { cakeStrings as s } from "./strings";
 import { getSupabaseClient } from "./supabase/client";
 
-// Real accounts now live in Supabase Auth (see supabase/schema.sql for the
-// data side, and the README for how the admin adds a new account — there's
-// no self-serve sign-up screen here, on purpose: the admin creates each
-// account directly in the Supabase dashboard). Supabase's password auth
-// wants an email, but this app's login form only ever asked for a plain
-// username — rather than change that UX, usernames are mapped to a
-// synthetic address on a domain nobody sends real mail to or needs to
-// verify.
+// Real accounts live in Supabase Auth (see supabase/schema.sql for the data
+// side), but there's no login screen: only one person (Ido) ever uses this
+// app, so it silently signs in as that one hardcoded account instead of
+// asking for a username/password every time — same tradeoff the old
+// client-side-only check made (this is a convenience gate, not real access
+// control, since the password sits in the client bundle), just without the
+// extra tap. Supabase's password auth wants an email, so the username is
+// mapped to a synthetic address on a domain nobody sends real mail to or
+// needs to verify.
 const EMAIL_DOMAIN = "cake-sales-tracker.local";
+const AUTO_USERNAME = "ido";
+const AUTO_PASSWORD = "1234";
 
 function usernameToEmail(username: string): string {
   return `${username.trim().toLowerCase()}@${EMAIL_DOMAIN}`;
 }
 
 let user: User | null = null;
+let authError: string | null = null;
 let initialized = false;
 const listeners = new Set<() => void>();
 
@@ -41,6 +45,11 @@ function setUser(next: User | null) {
   }
 }
 
+function setAuthError(message: string | null) {
+  authError = message;
+  notify();
+}
+
 function ensureInitialized() {
   if (initialized) return;
   initialized = true;
@@ -50,6 +59,15 @@ function ensureInitialized() {
   // just to get the initial state.
   supabase.auth.onAuthStateChange((_event, session) => {
     setUser(session?.user ?? null);
+    // No persisted session yet (first visit on this device/browser, or the
+    // one Supabase had got cleared) — sign in as the one account
+    // automatically instead of showing a login form.
+    if (!session) {
+      setAuthError(null);
+      void login(AUTO_USERNAME, AUTO_PASSWORD).then((errorMessage) => {
+        if (errorMessage) setAuthError(errorMessage);
+      });
+    }
   });
 }
 
@@ -79,6 +97,27 @@ function getServerSnapshot(): User | null {
 export function useIsLoggedIn(): boolean {
   return (
     useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot) !== null
+  );
+}
+
+function getErrorSnapshot(): string | null {
+  return authError;
+}
+
+function getErrorServerSnapshot(): string | null {
+  return null;
+}
+
+/**
+ * Set only if the automatic sign-in itself fails (e.g. the account in
+ * Supabase got deleted, or its password changed) — not a per-attempt form
+ * error, since there's no login form to show one on anymore.
+ */
+export function useAuthError(): string | null {
+  return useSyncExternalStore(
+    subscribe,
+    getErrorSnapshot,
+    getErrorServerSnapshot,
   );
 }
 
