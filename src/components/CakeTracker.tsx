@@ -5,6 +5,8 @@ import Link from "next/link";
 import {
   CalendarDaysIcon,
   CalendarIcon,
+  ChevronLeftIcon,
+  PackageIcon,
   SquarePenIcon,
   SunIcon,
   Trash2Icon,
@@ -18,7 +20,13 @@ import { useOpenSaleSheet } from "@/components/SaleSheetProvider";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useToday } from "@/hooks/use-today";
-import { deleteCakeSale, useCakeSales, useCustomers } from "@/lib/store";
+import { isLow } from "@/lib/stock";
+import {
+  deleteCakeSale,
+  useCakeSales,
+  useCustomers,
+  useStock,
+} from "@/lib/store";
 import {
   formatCakeAmount,
   groupSalesByDay,
@@ -38,6 +46,7 @@ const HEBREW_TAG = "he-IL";
 export default function CakeTracker() {
   const sales = useCakeSales();
   const customers = useCustomers();
+  const lowStock = useStock().filter(isLow).length;
   const openSaleSheet = useOpenSaleSheet();
   const customerNames = useMemo(
     () => new Map(customers.map((customer) => [customer.id, customer.name])),
@@ -132,6 +141,16 @@ export default function CakeTracker() {
             {s.bestSeller(summary.topSeller.cakeType, summary.topSeller.quantity)}
           </p>
         </Card>
+      )}
+
+      {lowStock > 0 && (
+        <Link href="/stock" className="block">
+          <Card className="flex-row items-center gap-2.5 p-3 shadow-sm transition-colors hover:bg-accent/50">
+            <PackageIcon className="size-4 shrink-0 text-destructive" aria-hidden />
+            <p className="flex-1 text-sm">{s.stockAlert(lowStock)}</p>
+            <ChevronLeftIcon className="size-4 shrink-0 text-muted" aria-hidden />
+          </Card>
+        </Link>
       )}
 
       {groups.length === 0 ? (

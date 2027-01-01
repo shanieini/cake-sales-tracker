@@ -7,6 +7,7 @@ import {
   BarChart3Icon,
   EllipsisIcon,
   HouseIcon,
+  PackageIcon,
   PiggyBankIcon,
   PlusIcon,
   ReceiptIcon,
@@ -28,6 +29,7 @@ import { cn } from "@/lib/utils";
 
 // Pages that don't get a tab of their own. A new page goes here.
 const MORE_PAGES: { href: string; label: string; Icon: LucideIcon }[] = [
+  { href: "/stock", label: s.stockTitle, Icon: PackageIcon },
   { href: "/expenses", label: s.expensesTitle, Icon: ReceiptIcon },
   { href: "/profit", label: s.profitNavTitle, Icon: PiggyBankIcon },
   { href: "/cakes", label: s.cakesNavTitle, Icon: TagsIcon },

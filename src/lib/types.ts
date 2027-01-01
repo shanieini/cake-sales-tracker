@@ -78,3 +78,19 @@ export type CakeExpense = {
   /** When the row was created, for stable ordering of same-day expenses. */
   createdAt: string;
 };
+
+/** Fixed, like expense categories. See `stock.ts` for labels and steps. */
+export type StockUnit = "unit" | "pack" | "kg" | "g" | "l" | "ml";
+
+/** Something kept in stock: an ingredient, a box, a finished cake. Counted by
+ * hand; selling a cake doesn't change it. */
+export type StockItem = {
+  id: string;
+  name: string;
+  quantity: number;
+  unit: StockUnit;
+  /** At this amount or less it's flagged as running low. Without one, it's
+   * only flagged once it runs out. */
+  lowAt?: number;
+  createdAt: string;
+};

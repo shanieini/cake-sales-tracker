@@ -3,14 +3,20 @@ import { renderHook, waitFor } from "@testing-library/react";
 import {
   addCakeSale,
   addCustomer,
+  addStockItem,
   deleteCustomer,
   setStoresUser,
+  updateStockItem,
   useCakeSales,
+  useStock,
 } from "./store";
 
 type Call = { table: string; row: Record<string, unknown> };
 const calls: Call[] = [];
 let settleCustomer: (result: { error: unknown }) => void = () => {};
+
+const updates: Record<string, unknown>[] = [];
+const settleUpdates: ((result: { error: unknown }) => void)[] = [];
 
 vi.mock("./supabase/client", () => ({
   getSupabaseClient: () => ({
@@ -23,6 +29,12 @@ vi.mock("./supabase/client", () => ({
         if (table !== "cake_customers") return Promise.resolve({ error: null });
         return new Promise((resolve) => (settleCustomer = resolve));
       },
+      update: (row: Record<string, unknown>) => ({
+        eq: () => {
+          updates.push(row);
+          return new Promise((resolve) => settleUpdates.push(resolve));
+        },
+      }),
       delete: () => ({ eq: async () => ({ error: null }) }),
     }),
   }),
@@ -39,6 +51,8 @@ async function signIn() {
 afterEach(() => {
   setStoresUser(null);
   calls.length = 0;
+  updates.length = 0;
+  settleUpdates.length = 0;
   vi.restoreAllMocks();
 });
 
@@ -82,5 +96,25 @@ describe("linking a sale to a customer", () => {
     deleteCustomer(customer.id);
     await waitFor(() => expect(result.current[0].customerId).toBeUndefined());
     expect(result.current).toHaveLength(1);
+  });
+});
+
+describe("quick updates to one item", () => {
+  it("sends them one at a time, and on failure goes back to the last saved one", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await signIn();
+    const { result } = renderHook(() => useStock());
+    const item = addStockItem({ name: "Flour", quantity: 1, unit: "kg" });
+    updateStockItem(item.id, { quantity: 2 });
+    updateStockItem(item.id, { quantity: 3 });
+    await waitFor(() => expect(updates).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(updates.map((row) => row.quantity)).toEqual([2]);
+
+    settleUpdates[0]({ error: null });
+    await waitFor(() => expect(updates.map((row) => row.quantity)).toEqual([2, 3]));
+    expect(result.current[0].quantity).toBe(3);
+    settleUpdates[1]({ error: { message: "offline" } });
+    await waitFor(() => expect(result.current[0].quantity).toBe(2));
   });
 });

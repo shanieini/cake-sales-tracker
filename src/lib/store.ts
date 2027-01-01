@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { getSupabaseClient } from "./supabase/client";
-import type { CakeExpense, CakeSale, CakeType, Customer } from "./types";
+import type { CakeExpense, CakeSale, CakeType, Customer, StockItem } from "./types";
 
 function makeId(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -14,7 +14,7 @@ function makeId(): string {
  * A Supabase-backed list, exposed as a `useSyncExternalStore` store (the
  * same shape every store in this app uses) so every reader anywhere in the
  * tree re-renders on any add/update/delete — no prop-drilling, no context
- * provider. Sales, cake types, expenses, and customers are all just "a list of
+ * provider. Sales, cake types, expenses, customers, and stock are all just "a list of
  * objects with an id" scoped to one Supabase table each, so this one
  * factory covers them all instead of duplicating the fetch/write/
  * subscribe plumbing per list.
@@ -36,6 +36,10 @@ function createListStore<T extends { id: string }>(
   let userId: string | null = null;
   let loaded = false;
   const pendingAdds = new Map<string, Promise<boolean>>();
+  const pendingUpdates = new Map<
+    string,
+    { saved: T; count: number; queue: Promise<void> }
+  >();
   const listeners = new Set<() => void>();
 
   function notify() {
@@ -141,25 +145,41 @@ function createListStore<T extends { id: string }>(
   }
 
   function update(id: string, input: Partial<Omit<T, "id">>): void {
-    const previous = cache;
-    const next = cache.map((item) =>
-      item.id === id ? { ...item, ...input } : item,
-    );
-    write(next);
+    const before = cache.find((item) => item.id === id);
+    if (!before) return;
+    const updated = { ...before, ...input };
+    write(cache.map((item) => (item.id === id ? updated : item)));
     const uid = userId;
-    const updated = next.find((item) => item.id === id);
-    if (uid && updated) {
-      const supabase = getSupabaseClient();
-      void beforeWrite(updated)
-        .then((ready) =>
-          supabase.from(table).update(toRow(ready, uid)).eq("id", id),
-        )
-        .then(({ error }) => {
-          if (!error) return;
-          console.error(`Failed to update ${table}`, error);
-          write(previous);
-        });
-    }
+    if (!uid) return;
+
+    // One request at a time per item, in order: tapping a stock item's "+"
+    // quickly sends several, and an older one landing last would save the
+    // wrong amount.
+    const pending = pendingUpdates.get(id) ?? {
+      saved: before,
+      count: 0,
+      queue: Promise.resolve(),
+    };
+    pendingUpdates.set(id, pending);
+    pending.count += 1;
+    pending.queue = pending.queue.then(async () => {
+      await whenAdded(id);
+      const row = toRow(await beforeWrite(updated), uid);
+      const { error } = await getSupabaseClient()
+        .from(table)
+        .update(row)
+        .eq("id", id);
+      if (error) console.error(`Failed to update ${table}`, error);
+      else pending.saved = updated;
+
+      pending.count -= 1;
+      if (pending.count > 0) return;
+      pendingUpdates.delete(id);
+      // Back to whatever the database last accepted, for this item only.
+      if (error) {
+        write(cache.map((item) => (item.id === id ? pending.saved : item)));
+      }
+    });
   }
 
   function remove(id: string, onRemoved?: () => void): void {
@@ -398,6 +418,47 @@ export function deleteCakeExpense(id: string): void {
   expensesStore.remove(id);
 }
 
+export type StockItemInput = Omit<StockItem, "id" | "createdAt">;
+
+function stockToRow(item: StockItem, userId: string): Record<string, unknown> {
+  return {
+    id: item.id,
+    user_id: userId,
+    name: item.name,
+    quantity: item.quantity,
+    unit: item.unit,
+    low_at: item.lowAt ?? null,
+    created_at: item.createdAt,
+  };
+}
+
+function rowToStock(row: Record<string, unknown>): StockItem {
+  return {
+    id: row.id as string,
+    name: row.name as string,
+    quantity: Number(row.quantity),
+    unit: row.unit as StockItem["unit"],
+    lowAt: row.low_at != null ? Number(row.low_at) : undefined,
+    createdAt: row.created_at as string,
+  };
+}
+
+const stockStore = createListStore<StockItem>(
+  "cake_stock",
+  stockToRow,
+  rowToStock,
+);
+
+export const useStock = stockStore.useItems;
+
+export function addStockItem(input: StockItemInput): StockItem {
+  return stockStore.add({ ...input, createdAt: new Date().toISOString() });
+}
+
+export const updateStockItem = (id: string, input: Partial<StockItemInput>) =>
+  stockStore.update(id, input);
+export const deleteStockItem = (id: string) => stockStore.remove(id);
+
 /**
  * Wired up from `auth.ts` on every sign-in/sign-out so each list store
  * fetches (or clears) the right user's rows. Only `auth.ts` should call
@@ -408,4 +469,5 @@ export function setStoresUser(userId: string | null): void {
   typesStore.setUser(userId);
   expensesStore.setUser(userId);
   customersStore.setUser(userId);
+  stockStore.setUser(userId);
 }

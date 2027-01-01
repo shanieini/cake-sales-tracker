@@ -151,6 +151,32 @@ export const cakeStrings = {
     "עדיין אין הזמנות. בחרו את הלקוח בעת רישום מכירה והיא תופיע כאן.",
   call: "חיוג",
   whatsapp: "WhatsApp",
+  stockTitle: "מלאי",
+  stockCount: (count: number) => (count === 1 ? "פריט אחד" : `${count} פריטים`),
+  stockAlert: (count: number) =>
+    count === 1
+      ? "פריט אחד במלאי נגמר או עומד להיגמר"
+      : `${count} פריטים במלאי נגמרו או עומדים להיגמר`,
+  stockEmptyBody:
+    "עדיין אין פריטים במלאי. הוסיפו חומרי גלם, אריזות או כל דבר שחשוב לדעת כמה נשאר ממנו.",
+  addStock: "פריט חדש",
+  saveStock: "שמירת פריט",
+  editStock: "עריכת פריט",
+  editStockAria: (name: string) => `עריכת ${name}`,
+  deleteStock: "מחיקת פריט",
+  stockName: "שם",
+  stockNamePlaceholder: "למשל קמח",
+  stockQuantity: "כמה יש עכשיו",
+  stockUnit: "יחידה",
+  stockLowAt: "להתריע כשנשאר (לא חובה)",
+  stockLow: "עומד להיגמר",
+  stockOut: "נגמר",
+  stockMoreAria: (name: string) => `הוספה ל${name}`,
+  stockLessAria: (name: string) => `הפחתה מ${name}`,
+  errorStockName: "יש להזין שם פריט.",
+  duplicateStock: "כבר קיים פריט בשם הזה.",
+  errorStockQuantity: "יש להזין כמות, 0 או יותר.",
+  errorStockLowAt: "כמות ההתראה חייבת להיות 0 או יותר.",
   netLabel: "נטו",
   revenueLabel: "הכנסות",
   // Shown only if the app's one automatic sign-in fails outright (e.g. the
