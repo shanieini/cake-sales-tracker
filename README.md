@@ -31,10 +31,10 @@ sign-in, or any data read/write).
 
 1. Create a free project at [supabase.com](https://supabase.com).
 2. In the SQL editor, run `supabase/schema.sql` from this repo — it creates
-   the `cake_types`/`cake_sales`/`cake_expenses`/`cake_customers` tables with
+   the `cake_types`/`cake_sales`/`cake_expenses`/`cake_customers`/`cake_stock` tables with
    row-level security so each account only ever sees its own rows. If the
-   project already exists from before customers were added, run
-   `supabase/add-customers.sql` instead, **before** deploying.
+   project already exists, run only the `supabase/add-*.sql` files it's
+   missing instead, **before** deploying.
 3. In **Project Settings → API**, copy the **Project URL** and the
    **anon public** key.
 4. Create a `.env.local` file in the repo root:
@@ -159,6 +159,10 @@ one form.
   cards (today / last 7 days / this month / all-time, with "today" as a
   solid-fill hero tile), a best-seller callout, and the sale history grouped
   by day, each sale with its customer if it has one.
+- **`/stock`** (`StockPage.tsx`) — what's left of each ingredient, box or
+  anything else, with +/- buttons, and an optional amount to warn at. Items
+  that are low come first, and the home page links here when there are any.
+  Counted by hand: selling a cake doesn't change it.
 - **`/customers`** (`CustomersPage.tsx`) — everyone who orders, ranked by
   total spent, with search by name or phone. **`/customers/[id]`**
   (`CustomerPage.tsx`) has one customer's totals, favorite cake, order
@@ -248,7 +252,8 @@ here).
   [Changing the account](#changing-the-account)); bringing back a login
   form would be the way to support more than one person again.
 - A pickup date and paid/unpaid status per order.
-- Stock tracking.
+- Taking ingredients out of stock automatically when a cake is sold (needs a
+  recipe per cake).
 - A monthly/yearly report for expenses alone, mirroring `/report`'s
   cake-type breakdown but by expense category — `/profit` covers the
   combined revenue-vs-expenses view, not a category-over-time chart.
