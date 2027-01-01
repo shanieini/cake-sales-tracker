@@ -290,6 +290,53 @@ export function summarizeByCakeType(sales: CakeSale[]): CakeTypeSummary[] {
     .sort((a, b) => b.quantity - a.quantity);
 }
 
+export type CustomerSummary = {
+  total: number;
+  /** Number of sales, not cakes: one sale of 3 cakes is one order. */
+  orders: number;
+  average: number;
+  /** `YYYY-MM-DD` of the most recent sale. */
+  lastDate: string;
+  topSeller: TopSeller | null;
+};
+
+/** Every customer's totals, keyed by customer id. Customers with no sales
+ * aren't in the map, and neither are sales with no customer. */
+export function summarizeByCustomer(
+  sales: CakeSale[],
+): Map<string, CustomerSummary> {
+  const salesByCustomer = new Map<string, CakeSale[]>();
+  for (const sale of sales) {
+    if (!sale.customerId) continue;
+    const own = salesByCustomer.get(sale.customerId);
+    if (own) own.push(sale);
+    else salesByCustomer.set(sale.customerId, [sale]);
+  }
+
+  const summaries = new Map<string, CustomerSummary>();
+  for (const [customerId, own] of salesByCustomer) {
+    const quantityByType = new Map<string, number>();
+    let total = 0;
+    let lastDate = "";
+    for (const sale of own) {
+      total += saleTotal(sale);
+      if (sale.date > lastDate) lastDate = sale.date;
+      quantityByType.set(
+        sale.cakeType,
+        (quantityByType.get(sale.cakeType) ?? 0) + sale.quantity,
+      );
+    }
+    summaries.set(customerId, {
+      total: round2(total),
+      orders: own.length,
+      average: round2(total / own.length),
+      lastDate,
+      topSeller: topSellerFrom(quantityByType),
+    });
+  }
+  return summaries;
+}
+
 export type ProfitPeriodSummary = {
   /** `"2026-08"` for a month, `"2026"` for a year — same convention as
    * `PeriodSummary.key`. */

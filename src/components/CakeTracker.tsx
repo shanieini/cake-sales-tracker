@@ -1,48 +1,24 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo } from "react";
 import Link from "next/link";
 import {
-  BarChart3Icon,
   CalendarDaysIcon,
   CalendarIcon,
-  ChevronLeftIcon,
-  ListIcon,
-  PiggyBankIcon,
-  PlusIcon,
-  ReceiptIcon,
   SquarePenIcon,
   SunIcon,
-  TagsIcon,
   Trash2Icon,
   TrendingUpIcon,
   TrophyIcon,
+  UserRoundIcon,
 } from "lucide-react";
-import AddSaleSheet from "@/components/AddSaleSheet";
 import CakeLogo from "@/components/CakeLogo";
-import ManageCakeTypesSheet from "@/components/ManageCakeTypesSheet";
 import PaymentMethodBadge from "@/components/PaymentMethodBadge";
-import SaleCelebration from "@/components/SaleCelebration";
+import { useOpenSaleSheet } from "@/components/SaleSheetProvider";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useToday } from "@/hooks/use-today";
-import { SALE_POPUP_ENABLED } from "@/lib/features";
-import {
-  pickCelebrationTitle,
-  pickCelebrationVariant,
-} from "@/lib/celebration";
-import {
-  preloadCelebrationImage,
-  type CelebrationVariant,
-} from "@/lib/celebration-variants";
-import {
-  addCakeSale,
-  deleteCakeSale,
-  updateCakeSale,
-  useCakeSales,
-  useCakeTypes,
-  type CakeSaleInput,
-} from "@/lib/store";
+import { deleteCakeSale, useCakeSales, useCustomers } from "@/lib/store";
 import {
   formatCakeAmount,
   groupSalesByDay,
@@ -51,40 +27,22 @@ import {
 } from "@/lib/summarize";
 import { cakeStrings as s } from "@/lib/strings";
 import { formatDay } from "@/lib/format";
-import type { CakeSale } from "@/lib/types";
 
 // Hebrew only, always — see src/lib/strings.ts.
 const HEBREW_TAG = "he-IL";
 
-export default function CakeTracker({
-  salePopupEnabled = SALE_POPUP_ENABLED,
-}: {
-  /** Whether a new sale opens the joke popup. Defaults to the app-wide
-   * switch in `src/lib/features.ts`; tests pass it to cover both states. */
-  salePopupEnabled?: boolean;
-} = {}) {
+/**
+ * `/`: today's numbers and the sale history. Logging a sale and getting to the
+ * other pages both live in the bottom bar (`AppShell`), not here.
+ */
+export default function CakeTracker() {
   const sales = useCakeSales();
-  const cakeTypes = useCakeTypes();
-  const [sheet, setSheet] = useState<{
-    open: boolean;
-    editing: CakeSale | null;
-  }>({ open: false, editing: null });
-  const [manageOpen, setManageOpen] = useState(false);
-
-  // Bumped on every open (not just when the target changes) and passed to
-  // AddSaleSheet as `formKey`, which it uses to remount only its inner form
-  // — not the Drawer/Dialog chrome itself — each time. That resets the
-  // form's cake-type/price state instead of carrying over whatever the
-  // previous open (a different sale, or none) left behind, without
-  // disturbing the sheet's own open/close animation. See AddSaleSheet's
-  // comment for why keying the whole sheet (an earlier version of this
-  // fix) broke that animation instead.
-  const [sheetSession, setSheetSession] = useState(0);
-  function openSaleSheet(editing: CakeSale | null) {
-    setSheetSession((session) => session + 1);
-    setSheet({ open: true, editing });
-    if (!editing && salePopupEnabled) prepareCelebration();
-  }
+  const customers = useCustomers();
+  const openSaleSheet = useOpenSaleSheet();
+  const customerNames = useMemo(
+    () => new Map(customers.map((customer) => [customer.id, customer.name])),
+    [customers],
+  );
 
   // Re-derived on focus/visibility (see the hook), not just on `sales`
   // changing, so "today"/"this week"/"this month" don't stay pinned to
@@ -92,53 +50,6 @@ export default function CakeTracker({
   const today = useToday();
   const summary = useMemo(() => summarizeCakeSales(sales, today), [sales, today]);
   const groups = useMemo(() => groupSalesByDay(sales), [sales]);
-
-  // The joke popup after a new sale. `sale`, `title` and `variant` outlive
-  // `open` so the popup keeps its content while it animates closed, and
-  // `title`/`variant` are also what the next picks avoid repeating.
-  const [celebration, setCelebration] = useState<{
-    open: boolean;
-    sale: CakeSale | null;
-    title: string | null;
-    variant: CelebrationVariant | null;
-  }>({ open: false, sale: null, title: null, variant: null });
-
-  // The emoji the next popup will use, picked as soon as "log sale" opens so
-  // its image (a few hundred KB) downloads while the form is being filled
-  // in, and the popup can open straight into the animation.
-  const upcomingVariant = useRef<CelebrationVariant | null>(null);
-  function prepareCelebration() {
-    upcomingVariant.current ??= pickCelebrationVariant(
-      celebration.variant?.id ?? null,
-    );
-    preloadCelebrationImage(upcomingVariant.current);
-  }
-
-  function handleSave(input: CakeSaleInput) {
-    if (sheet.editing) {
-      // Editing an existing sale isn't a new sale: no popup.
-      updateCakeSale(sheet.editing.id, input);
-      return;
-    }
-    const sale = addCakeSale(input);
-    if (!salePopupEnabled) return;
-    // Picked here, in the event handler, not in a state updater: updaters
-    // must be pure, and React may run them twice.
-    const title = pickCelebrationTitle(celebration.title);
-    const variant =
-      upcomingVariant.current ??
-      pickCelebrationVariant(celebration.variant?.id ?? null);
-    upcomingVariant.current = null;
-    setCelebration({ open: true, sale, title, variant });
-  }
-
-  // Used by the sale form's empty-catalog prompt: close it and open the
-  // cake-type manager instead, so adding a first cake and logging a sale
-  // stays a two-tap flow rather than a dead end.
-  function handleManageCakeTypes() {
-    setSheet((prev) => ({ ...prev, open: false }));
-    setManageOpen(true);
-  }
 
   function money(amount: number, tabular = false) {
     // `dir="ltr"` isolates the run (the HTML UA stylesheet applies
@@ -175,53 +86,6 @@ export default function CakeTracker({
           </p>
         </div>
       </div>
-
-      <div className="flex items-center gap-2">
-        <Button
-          type="button"
-          onClick={() => openSaleSheet(null)}
-          className="h-12 flex-1 gap-2"
-        >
-          <PlusIcon className="size-4" />
-          {s.logSale}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          aria-label={s.manageCakes}
-          onClick={() => setManageOpen(true)}
-          className="h-12 gap-2 px-3"
-        >
-          <ListIcon className="size-4" />
-          <span className="hidden sm:inline" aria-hidden>
-            {s.manageCakes}
-          </span>
-        </Button>
-      </div>
-
-      <AddSaleSheet
-        formKey={sheetSession}
-        open={sheet.open}
-        editing={sheet.editing}
-        cakeTypes={cakeTypes}
-        onOpenChange={(open) => setSheet((prev) => ({ ...prev, open }))}
-        onSave={handleSave}
-        onManageCakeTypes={handleManageCakeTypes}
-      />
-
-      <ManageCakeTypesSheet open={manageOpen} onOpenChange={setManageOpen} />
-
-      {salePopupEnabled && (
-        <SaleCelebration
-          open={celebration.open}
-          sale={celebration.sale}
-          title={celebration.title ?? ""}
-          variant={celebration.variant}
-          onOpenChange={(open) =>
-            setCelebration((prev) => ({ ...prev, open }))
-          }
-        />
-      )}
 
       <div className="grid grid-cols-2 gap-3">
         {stats.map((stat, index) => {
@@ -270,49 +134,6 @@ export default function CakeTracker({
         </Card>
       )}
 
-      {/* Rows, not inline widgets — the report and the expense tracker each
-          get their own page with real room, rather than squeezing a chart
-          and a whole second form between the KPI row and the sale history
-          here. */}
-      <div className="grid grid-cols-2 gap-3">
-        <Link href="/report" className="block">
-          <Card className="flex-row items-center justify-between gap-2 p-3.5 shadow-sm transition-colors hover:bg-muted/50">
-            <span className="flex min-w-0 items-center gap-2">
-              <BarChart3Icon className="size-4 shrink-0 text-primary" aria-hidden />
-              <span className="truncate text-sm font-medium">{s.reportTitle}</span>
-            </span>
-            <ChevronLeftIcon className="size-4 shrink-0 text-muted" aria-hidden />
-          </Card>
-        </Link>
-        <Link href="/expenses" className="block">
-          <Card className="flex-row items-center justify-between gap-2 p-3.5 shadow-sm transition-colors hover:bg-muted/50">
-            <span className="flex min-w-0 items-center gap-2">
-              <ReceiptIcon className="size-4 shrink-0 text-primary" aria-hidden />
-              <span className="truncate text-sm font-medium">{s.expensesTitle}</span>
-            </span>
-            <ChevronLeftIcon className="size-4 shrink-0 text-muted" aria-hidden />
-          </Card>
-        </Link>
-        <Link href="/cakes" className="block">
-          <Card className="flex-row items-center justify-between gap-2 p-3.5 shadow-sm transition-colors hover:bg-muted/50">
-            <span className="flex min-w-0 items-center gap-2">
-              <TagsIcon className="size-4 shrink-0 text-primary" aria-hidden />
-              <span className="truncate text-sm font-medium">{s.cakesNavTitle}</span>
-            </span>
-            <ChevronLeftIcon className="size-4 shrink-0 text-muted" aria-hidden />
-          </Card>
-        </Link>
-        <Link href="/profit" className="block">
-          <Card className="flex-row items-center justify-between gap-2 p-3.5 shadow-sm transition-colors hover:bg-muted/50">
-            <span className="flex min-w-0 items-center gap-2">
-              <PiggyBankIcon className="size-4 shrink-0 text-primary" aria-hidden />
-              <span className="truncate text-sm font-medium">{s.profitNavTitle}</span>
-            </span>
-            <ChevronLeftIcon className="size-4 shrink-0 text-muted" aria-hidden />
-          </Card>
-        </Link>
-      </div>
-
       {groups.length === 0 ? (
         <Card className="flex-col items-center gap-2 px-4 py-8 text-center shadow-sm">
           <CakeLogo className="size-9 text-muted" />
@@ -339,6 +160,17 @@ export default function CakeTracker({
                           <div className="mt-0.5 text-xs tracking-wide text-muted">
                             {sale.quantity} × {money(sale.pricePerUnit, true)}
                           </div>
+                          {sale.customerId && customerNames.has(sale.customerId) && (
+                            <Link
+                              href={`/customers/${sale.customerId}`}
+                              className="-my-1 flex items-center gap-1 py-2 text-sm"
+                            >
+                              <UserRoundIcon className="size-3.5 shrink-0" aria-hidden />
+                              <span className="truncate">
+                                {customerNames.get(sale.customerId)}
+                              </span>
+                            </Link>
+                          )}
                           {sale.note && (
                             <p className="mt-1.5 truncate text-sm text-foreground/80">
                               {sale.note}

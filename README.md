@@ -31,8 +31,10 @@ sign-in, or any data read/write).
 
 1. Create a free project at [supabase.com](https://supabase.com).
 2. In the SQL editor, run `supabase/schema.sql` from this repo — it creates
-   the `cake_types`/`cake_sales`/`cake_expenses` tables with row-level
-   security so each account only ever sees its own rows.
+   the `cake_types`/`cake_sales`/`cake_expenses`/`cake_customers` tables with
+   row-level security so each account only ever sees its own rows. If the
+   project already exists from before customers were added, run
+   `supabase/add-customers.sql` instead, **before** deploying.
 3. In **Project Settings → API**, copy the **Project URL** and the
    **anon public** key.
 4. Create a `.env.local` file in the repo root:
@@ -143,12 +145,26 @@ because as far as the OS is concerned it now is one.
   `ImageResponse`, so the favicon and the installed-app icon are guaranteed
   to match the mark used inside the app itself.
 
-### The five pages
+### Getting around
 
-- **`/`** (`CakeTracker.tsx`) — a "Log a sale" button, four revenue stat
+`AppShell.tsx` wraps every page with a bottom bar: home, customers, a "+" that
+logs a sale from anywhere, reports, and a "more" sheet for the rest. A new page
+goes in its `MORE_PAGES` list. The sale form itself lives in
+`SaleSheetProvider.tsx`, above the pages, so the bar and the home page share
+one form.
+
+### The pages
+
+- **`/`** (`CakeTracker.tsx`) — four revenue stat
   cards (today / last 7 days / this month / all-time, with "today" as a
-  solid-fill hero tile), a best-seller callout, rows linking to the other
-  four pages, and the sale history grouped by day.
+  solid-fill hero tile), a best-seller callout, and the sale history grouped
+  by day, each sale with its customer if it has one.
+- **`/customers`** (`CustomersPage.tsx`) — everyone who orders, ranked by
+  total spent, with search by name or phone. **`/customers/[id]`**
+  (`CustomerPage.tsx`) has one customer's totals, favorite cake, order
+  history, and call/WhatsApp buttons. Totals are derived from the sales
+  (`summarizeByCustomer`), never stored, so they can't drift. Deleting a
+  customer keeps their sales, unlinked.
 - **`/report`** (`SalesReportPage.tsx`) — a cake-type breakdown card (every
   cake ranked by units sold, with a period picker scoping it to all time or
   one specific month/year), a month↔year toggle, a revenue-by-period bar
@@ -195,6 +211,10 @@ dead-end empty dropdown. Editing an old sale whose cake type was since
 deleted gets a synthetic stand-in entry so it still displays and saves
 correctly.
 
+The customer is optional (`CustomerPicker.tsx`), and typing a name that isn't
+there yet offers to add it on the spot. The store holds the sale back until
+that new customer is saved, since the sale's foreign key needs it.
+
 Quantity, price, and note are the shared `Input`/`Textarea`; the date field
 is `DateField` — a real native `<input type="date">` (so pickers and form
 submission behave normally), with the placeholder overlay trick described in
@@ -227,7 +247,8 @@ here).
   single-account by design (see
   [Changing the account](#changing-the-account)); bringing back a login
   form would be the way to support more than one person again.
-- Customer/order tracking: who ordered what, and a pickup date.
+- A pickup date and paid/unpaid status per order.
+- Stock tracking.
 - A monthly/yearly report for expenses alone, mirroring `/report`'s
   cake-type breakdown but by expense category — `/profit` covers the
   combined revenue-vs-expenses view, not a category-over-time chart.

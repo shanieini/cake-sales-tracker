@@ -21,7 +21,22 @@ export type CakeSale = {
    * stays empty for sales that predate the field. */
   paymentMethod?: PaymentMethod;
   note?: string;
+  /** The `Customer` who ordered it, if one was picked. `null` only ever
+   * appears in an edit that removes the link (see `saleToRow`); a sale
+   * without a customer otherwise just leaves this out. */
+  customerId?: string | null;
   /** When the row was created, for stable ordering of same-day sales. */
+  createdAt: string;
+};
+
+/** Someone who orders cakes. Unlike cake types, sales point at these by id, so
+ * renaming a customer updates their whole history. Totals are never stored
+ * here; `summarizeByCustomer` derives them from the sales. */
+export type Customer = {
+  id: string;
+  name: string;
+  phone?: string;
+  note?: string;
   createdAt: string;
 };
 

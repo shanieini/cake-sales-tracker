@@ -25,6 +25,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import CustomerPicker from "@/components/CustomerPicker";
 import DateField from "@/components/DateField";
 import PaymentMethodBadge from "@/components/PaymentMethodBadge";
 import { PAYMENT_METHODS, PAYMENT_METHOD_META } from "@/lib/payment-methods";
@@ -37,7 +38,7 @@ type Props = {
   open: boolean;
   editing: CakeSale | null;
   cakeTypes: CakeType[];
-  /** Bumped by CakeTracker on every open (a session counter, not tied to
+  /** Bumped by SaleSheetProvider on every open (a session counter, not tied to
    * which sale it is) and used to `key` `SaleForm` below — see that
    * component's comment for why. */
   formKey: number;
@@ -143,6 +144,8 @@ function SaleForm({
     editing ? String(editing.pricePerUnit) : "",
   );
 
+  const [customerId, setCustomerId] = useState(editing?.customerId ?? null);
+
   // The catalog, plus — only when editing a sale whose cake type was since
   // deleted from it — a stand-in entry so the dropdown still shows and keeps
   // that original name instead of silently blanking it out.
@@ -200,6 +203,8 @@ function SaleForm({
       paymentMethod,
       date,
       note: note || undefined,
+      // `null` (unlink) only when there was a link to remove; see saleToRow.
+      customerId: customerId ?? (editing?.customerId ? null : undefined),
     });
     onOpenChange(false);
   }
@@ -241,6 +246,7 @@ function SaleForm({
           </Select>
         )}
       </div>
+      <CustomerPicker value={customerId} onChange={setCustomerId} />
       <div className="flex gap-2">
         <div className="flex flex-1 flex-col gap-1.5">
           <Label htmlFor="quantity">{s.quantity}</Label>

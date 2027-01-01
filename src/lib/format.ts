@@ -18,3 +18,10 @@ export function formatDay(isoDate: string, localeTag = "he-IL"): string {
     return isoDate;
   }
 }
+
+/** "12.12.26" for an ISO date, for lists that can span years. */
+export function formatShortDate(isoDate: string): string {
+  const [year, month, day] = isoDate.split("-");
+  if (!year || !month || !day) return isoDate;
+  return `${Number(day)}.${Number(month)}.${year.slice(2)}`;
+}
