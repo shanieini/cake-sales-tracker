@@ -137,3 +137,16 @@ begin
   end if;
 end
 $$;
+
+-- Purchases that go into stock. Kept identical to add-stock-purchases.sql.
+
+alter table cake_expenses
+  add column if not exists stock_item_id uuid
+  references cake_stock (id) on delete set null;
+
+alter table cake_expenses
+  add column if not exists stock_quantity numeric(10, 2)
+  check (stock_quantity > 0);
+
+create index if not exists cake_expenses_stock_item_id_idx
+  on cake_expenses (stock_item_id);

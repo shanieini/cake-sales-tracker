@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { addQuantity } from "./stock";
 import { getSupabaseClient } from "./supabase/client";
 import type { CakeExpense, CakeSale, CakeType, Customer, StockItem } from "./types";
 
@@ -31,6 +32,9 @@ function createListStore<T extends { id: string }>(
   fromRow: (row: Record<string, unknown>) => T,
   /** Last chance to adjust an item (or wait for something) before it's sent. */
   beforeWrite: (item: T) => Promise<T> = async (item) => item,
+  /** Called once a change is really saved, with the saved item before and
+   * after it (`null` for "didn't exist" and "deleted"). */
+  onSaved: (before: T | null, after: T | null) => void = () => {},
 ) {
   let cache: T[] = [];
   let userId: string | null = null;
@@ -131,26 +135,39 @@ function createListStore<T extends { id: string }>(
     if (uid) {
       const supabase = getSupabaseClient();
       const save = async () => {
-        const row = toRow(await beforeWrite(item), uid);
-        const { error } = await supabase.from(table).insert(row);
+        const saved = await beforeWrite(item);
+        const { error } = await supabase.from(table).insert(toRow(saved, uid));
         pendingAdds.delete(item.id);
-        if (!error) return true;
+        if (!error) {
+          write(cache.map((existing) => (existing === item ? saved : existing)));
+          if (userId === uid) onSaved(null, saved);
+          return true;
+        }
         console.error(`Failed to save to ${table}`, error);
         write(cache.filter((existing) => existing.id !== item.id));
         return false;
       };
       pendingAdds.set(item.id, save());
+    } else {
+      onSaved(null, item);
     }
     return item;
   }
 
-  function update(id: string, input: Partial<Omit<T, "id">>): void {
+  function update(
+    id: string,
+    input: Partial<Omit<T, "id">> | ((item: T) => Partial<Omit<T, "id">>),
+  ): void {
     const before = cache.find((item) => item.id === id);
     if (!before) return;
-    const updated = { ...before, ...input };
+    const changes = typeof input === "function" ? input(before) : input;
+    const updated = { ...before, ...changes };
     write(cache.map((item) => (item.id === id ? updated : item)));
     const uid = userId;
-    if (!uid) return;
+    if (!uid) {
+      onSaved(before, updated);
+      return;
+    }
 
     // One request at a time per item, in order: tapping a stock item's "+"
     // quickly sends several, and an older one landing last would save the
@@ -164,13 +181,17 @@ function createListStore<T extends { id: string }>(
     pending.count += 1;
     pending.queue = pending.queue.then(async () => {
       await whenAdded(id);
-      const row = toRow(await beforeWrite(updated), uid);
+      const sent = await beforeWrite(updated);
       const { error } = await getSupabaseClient()
         .from(table)
-        .update(row)
+        .update(toRow(sent, uid))
         .eq("id", id);
       if (error) console.error(`Failed to update ${table}`, error);
-      else pending.saved = updated;
+      else {
+        const previous = pending.saved;
+        pending.saved = sent;
+        if (userId === uid) onSaved(previous, sent);
+      }
 
       pending.count -= 1;
       if (pending.count > 0) return;
@@ -183,26 +204,38 @@ function createListStore<T extends { id: string }>(
   }
 
   function remove(id: string, onRemoved?: () => void): void {
-    const previous = cache;
+    const index = cache.findIndex((item) => item.id === id);
+    if (index === -1) return;
+    const removed = cache[index];
     write(cache.filter((item) => item.id !== id));
     const uid = userId;
-    if (uid) {
-      const supabase = getSupabaseClient();
-      void supabase
+    if (!uid) {
+      onSaved(removed, null);
+      onRemoved?.();
+      return;
+    }
+
+    const pending = pendingUpdates.get(id);
+    void (async () => {
+      // Anything still being saved for this item goes first, or it could
+      // land after the delete.
+      const exists = await whenAdded(id);
+      await pending?.queue;
+      if (!exists) return;
+      const { error } = await getSupabaseClient()
         .from(table)
         .delete()
-        .eq("id", id)
-        .then(({ error }) => {
-          if (!error) {
-            onRemoved?.();
-            return;
-          }
-          console.error(`Failed to delete from ${table}`, error);
-          write(previous);
-        });
-    } else {
-      onRemoved?.();
-    }
+        .eq("id", id);
+      if (userId !== uid) return;
+      const saved = pending?.saved ?? removed;
+      if (!error) {
+        onSaved(saved, null);
+        onRemoved?.();
+        return;
+      }
+      console.error(`Failed to delete from ${table}`, error);
+      write([...cache.slice(0, index), saved, ...cache.slice(index)]);
+    })();
   }
 
   return {
@@ -381,6 +414,12 @@ function expenseToRow(
     expense_date: expense.date,
     note: expense.note ?? null,
     created_at: expense.createdAt,
+    // Left out unless there's something to link or unlink, like a sale's
+    // customer, so plain expenses don't depend on add-stock-purchases.sql.
+    ...(expense.stockItemId !== undefined && {
+      stock_item_id: expense.stockItemId,
+      stock_quantity: expense.stockQuantity ?? null,
+    }),
   };
 }
 
@@ -392,6 +431,9 @@ function rowToExpense(row: Record<string, unknown>): CakeExpense {
     amount: Number(row.amount),
     date: row.expense_date as string,
     note: (row.note as string | null) ?? undefined,
+    stockItemId: (row.stock_item_id as string | null) ?? undefined,
+    stockQuantity:
+      row.stock_quantity != null ? Number(row.stock_quantity) : undefined,
     createdAt: row.created_at as string,
   };
 }
@@ -400,6 +442,38 @@ const expensesStore = createListStore<CakeExpense>(
   "cake_expenses",
   expenseToRow,
   rowToExpense,
+  // Same as a sale and its new customer: wait for a stock item added from
+  // inside the expense form, and keep the expense without it if it failed.
+  async (expense) => {
+    if (!expense.stockItemId) return expense;
+    const saved = await stockStore.whenAdded(expense.stockItemId);
+    return saved
+      ? expense
+      : { ...expense, stockItemId: undefined, stockQuantity: undefined };
+  },
+  // What was bought goes into stock only once the expense itself is saved,
+  // so a failed expense can't leave stock behind. An edit moves only the
+  // difference, and a delete takes it back out.
+  (before, after) => {
+    const changes = new Map<string, number>();
+    const count = (expense: CakeExpense | null, sign: 1 | -1) => {
+      if (!expense?.stockItemId) return;
+      const total = changes.get(expense.stockItemId) ?? 0;
+      changes.set(
+        expense.stockItemId,
+        total + sign * (expense.stockQuantity ?? 0),
+      );
+    };
+    count(before, -1);
+    count(after, 1);
+    changes.forEach((change, id) => {
+      if (change !== 0) {
+        stockStore.update(id, (item) => ({
+          quantity: addQuantity(item.quantity, change),
+        }));
+      }
+    });
+  },
 );
 
 export const useCakeExpenses = expensesStore.useItems;
@@ -457,7 +531,17 @@ export function addStockItem(input: StockItemInput): StockItem {
 
 export const updateStockItem = (id: string, input: Partial<StockItemInput>) =>
   stockStore.update(id, input);
-export const deleteStockItem = (id: string) => stockStore.remove(id);
+
+export function deleteStockItem(id: string): void {
+  // Mirrors `on delete set null`, as in `deleteCustomer`. The expenses stay.
+  stockStore.remove(id, () =>
+    expensesStore.patchCache((expense) =>
+      expense.stockItemId === id
+        ? { ...expense, stockItemId: undefined, stockQuantity: undefined }
+        : expense,
+    ),
+  );
+}
 
 /**
  * Wired up from `auth.ts` on every sign-in/sign-out so each list store

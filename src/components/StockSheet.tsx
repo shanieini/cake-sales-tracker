@@ -17,18 +17,13 @@ import {
 } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { STOCK_UNIT_META, STOCK_UNITS } from "@/lib/stock";
+import StockUnitSelect from "@/components/StockUnitSelect";
+import { parseQuantity } from "@/lib/stock";
 import {
   addStockItem,
   deleteStockItem,
   updateStockItem,
+  useCakeExpenses,
   useStock,
   type StockItemInput,
 } from "@/lib/store";
@@ -46,9 +41,12 @@ type Props = {
 export default function StockSheet({ open, editing, onOpenChange }: Props) {
   const isDesktop = useIsDesktop();
   const title = editing ? s.editStock : s.addStock;
-  // Unmounted while closed, so every open starts from the saved values.
-  const form = open && (
-    <StockForm editing={editing} onDone={() => onOpenChange(false)} />
+  const form = (
+    <StockForm
+      key={editing?.id ?? "new"}
+      editing={editing}
+      onDone={() => onOpenChange(false)}
+    />
   );
 
   if (isDesktop) {
@@ -76,13 +74,6 @@ export default function StockSheet({ open, editing, onOpenChange }: Props) {
   );
 }
 
-/** `null` for anything that isn't an amount of zero or more. */
-function parseAmount(raw: string): number | null {
-  const value = Number(raw);
-  if (!raw || !Number.isFinite(value) || value < 0) return null;
-  return Math.round(value * 100) / 100;
-}
-
 function StockForm({
   editing,
   onDone,
@@ -92,15 +83,20 @@ function StockForm({
 }) {
   const isDesktop = useIsDesktop();
   const items = useStock();
+  // Past purchases were counted in this unit, so changing it would make them
+  // (and the price per unit) wrong.
+  const unitLocked = useCakeExpenses().some(
+    (expense) => editing && expense.stockItemId === editing.id,
+  );
   const [error, setError] = useState<string | null>(null);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const name = String(data.get("name") ?? "").trim();
-    const quantity = parseAmount(String(data.get("quantity") ?? "").trim());
+    const quantity = parseQuantity(String(data.get("quantity") ?? "").trim());
     const lowAtRaw = String(data.get("lowAt") ?? "").trim();
-    const lowAt = parseAmount(lowAtRaw);
+    const lowAt = parseQuantity(lowAtRaw);
 
     if (!name) return setError(s.errorStockName);
     const isDuplicate = items.some(
@@ -115,7 +111,8 @@ function StockForm({
     const input: StockItemInput = {
       name,
       quantity,
-      unit: String(data.get("unit") ?? "unit") as StockUnit,
+      // A locked field isn't submitted.
+      unit: (data.get("unit") ?? editing?.unit ?? "unit") as StockUnit,
       lowAt: lowAt ?? undefined,
     };
     if (editing) updateStockItem(editing.id, input);
@@ -153,25 +150,14 @@ function StockForm({
         </div>
         <div className="flex flex-1 flex-col gap-1.5">
           <Label htmlFor="stockUnit">{s.stockUnit}</Label>
-          <Select name="unit" defaultValue={editing?.unit ?? "unit"}>
-            <SelectTrigger
-              id="stockUnit"
-              className="w-full text-base data-[size=default]:h-11"
-            >
-              <SelectValue>
-                {(value: StockUnit) => STOCK_UNIT_META[value].label}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {STOCK_UNITS.map((unit) => (
-                <SelectItem key={unit} value={unit}>
-                  {STOCK_UNIT_META[unit].label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <StockUnitSelect
+            id="stockUnit"
+            defaultValue={editing?.unit}
+            disabled={unitLocked}
+          />
         </div>
       </div>
+      {unitLocked && <p className="text-xs text-muted">{s.stockUnitLocked}</p>}
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="stockLowAt">{s.stockLowAt}</Label>
         <Input
