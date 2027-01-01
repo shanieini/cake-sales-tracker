@@ -162,7 +162,8 @@ one form.
 - **`/stock`** (`StockPage.tsx`) — what's left of each ingredient, box or
   anything else, with +/- buttons, and an optional amount to warn at. Items
   that are low come first, and the home page links here when there are any.
-  Counted by hand: selling a cake doesn't change it.
+  "קניתי" on an item logs an expense for it. +/- are for using things up
+  and fixing the count; selling a cake doesn't change stock.
 - **`/customers`** (`CustomersPage.tsx`) — everyone who orders, ranked by
   total spent, with search by name or phone. **`/customers/[id]`**
   (`CustomerPage.tsx`) has one customer's totals, favorite cake, order
@@ -186,7 +187,10 @@ one form.
   revenue), a category breakdown (7 fixed categories — ingredients,
   packaging, equipment, delivery, marketing, rent, other — since a bakery's
   cost categories don't vary the way its menu does, so there's a picker but
-  no manager UI for them), and a day-grouped history.
+  no manager UI for them), and a day-grouped history. An ingredients or
+  packaging expense can say which stock item it bought and how much; the
+  store adds that to stock once the expense is saved, and editing or
+  deleting the expense moves stock to match. One item per expense.
 - **`/cakes`** (`CakeTypesPage.tsx`) — every cake type with its price, the
   read-focused counterpart to `ManageCakeTypesSheet.tsx` (which stays as a
   quick add/delete popup reachable mid-flow, e.g. from the sale form's
@@ -215,7 +219,7 @@ dead-end empty dropdown. Editing an old sale whose cake type was since
 deleted gets a synthetic stand-in entry so it still displays and saves
 correctly.
 
-The customer is optional (`CustomerPicker.tsx`), and typing a name that isn't
+The customer is optional (`CustomerPicker.tsx`, a `NamePicker`), and typing a name that isn't
 there yet offers to add it on the spot. The store holds the sale back until
 that new customer is saved, since the sale's foreign key needs it.
 

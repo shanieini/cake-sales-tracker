@@ -24,6 +24,7 @@ import {
   deleteCakeExpense,
   updateCakeExpense,
   useCakeExpenses,
+  useStock,
   type CakeExpenseInput,
 } from "@/lib/store";
 import {
@@ -31,9 +32,10 @@ import {
   groupExpensesByDay,
   summarizeCakeExpenses,
 } from "@/lib/summarize";
+import { formatAmount } from "@/lib/stock";
 import { cakeStrings as s } from "@/lib/strings";
 import { formatDay } from "@/lib/format";
-import type { CakeExpense } from "@/lib/types";
+import type { CakeExpense, StockItem } from "@/lib/types";
 
 // Hebrew only, always — see src/lib/strings.ts.
 const HEBREW_TAG = "he-IL";
@@ -48,6 +50,21 @@ function money(amount: number, tabular = false) {
   );
 }
 
+function BoughtStock({
+  expense,
+  item,
+}: {
+  expense: CakeExpense;
+  item: StockItem | undefined;
+}) {
+  if (!item || !expense.stockQuantity) return null;
+  const amount = formatAmount(expense.stockQuantity, item.unit);
+  // The name too, unless the line above already says it.
+  const what =
+    item.name === expense.description ? amount : `${item.name}, ${amount}`;
+  return <p className="mt-1 text-xs text-muted">{s.stockAdded(what)}</p>;
+}
+
 /**
  * `/expenses` — the spend-tracking counterpart to the sale tracker:
  * what was bought, in what category, and for how much. A secondary page
@@ -56,6 +73,7 @@ function money(amount: number, tabular = false) {
  */
 export default function ExpenseTracker() {
   const expenses = useCakeExpenses();
+  const stock = new Map(useStock().map((item) => [item.id, item]));
   const [sheet, setSheet] = useState<{
     open: boolean;
     editing: CakeExpense | null;
@@ -219,6 +237,10 @@ export default function ExpenseTracker() {
                           <div className="mt-0.5 text-xs tracking-wide text-muted">
                             {EXPENSE_CATEGORY_META[expense.category].label}
                           </div>
+                          <BoughtStock
+                            expense={expense}
+                            item={stock.get(expense.stockItemId ?? "")}
+                          />
                           {expense.note && (
                             <p className="mt-1.5 truncate text-sm text-foreground/80">
                               {expense.note}

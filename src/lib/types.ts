@@ -75,6 +75,11 @@ export type CakeExpense = {
   /** Calendar day the expense happened, as `YYYY-MM-DD`. */
   date: string;
   note?: string;
+  /** The `StockItem` this bought, if it goes into stock. `null` only ever
+   * means "unlink it" on an edit, like a sale's `customerId`. */
+  stockItemId?: string | null;
+  /** How much of it was bought, in that item's own unit. */
+  stockQuantity?: number | null;
   /** When the row was created, for stable ordering of same-day expenses. */
   createdAt: string;
 };
@@ -82,8 +87,9 @@ export type CakeExpense = {
 /** Fixed, like expense categories. See `stock.ts` for labels and steps. */
 export type StockUnit = "unit" | "pack" | "kg" | "g" | "l" | "ml";
 
-/** Something kept in stock: an ingredient, a box, a finished cake. Counted by
- * hand; selling a cake doesn't change it. */
+/** Something kept in stock: an ingredient, a box, a finished cake. Goes up
+ * when an expense buys more of it; otherwise counted by hand, and selling a
+ * cake doesn't change it. */
 export type StockItem = {
   id: string;
   name: string;

@@ -2,7 +2,14 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowRightIcon, MinusIcon, PackageIcon, PlusIcon } from "lucide-react";
+import {
+  ArrowRightIcon,
+  MinusIcon,
+  PackageIcon,
+  PlusIcon,
+  ShoppingBasketIcon,
+} from "lucide-react";
+import AddExpenseSheet from "@/components/AddExpenseSheet";
 import StockSheet from "@/components/StockSheet";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -11,15 +18,28 @@ import {
   isLow,
   sortStock,
   STOCK_UNIT_META,
+  pricePerStep,
+  purchasesByItem,
   stepQuantity,
 } from "@/lib/stock";
-import { updateStockItem, useStock } from "@/lib/store";
+import {
+  addCakeExpense,
+  updateStockItem,
+  useCakeExpenses,
+  useStock,
+} from "@/lib/store";
+import { formatCakeAmount } from "@/lib/summarize";
 import { cakeStrings as s } from "@/lib/strings";
-import type { StockItem } from "@/lib/types";
+import type { CakeExpense, StockItem } from "@/lib/types";
 
 /** `/stock`: how much is left of everything, what's running out first. */
 export default function StockPage() {
   const items = useStock();
+  const purchases = purchasesByItem(useCakeExpenses());
+  const [buy, setBuy] = useState<{ open: boolean; item: StockItem | null }>({
+    open: false,
+    item: null,
+  });
   const [sheet, setSheet] = useState<{
     open: boolean;
     editing: StockItem | null;
@@ -53,7 +73,9 @@ export default function StockPage() {
           <ArrowRightIcon className="size-5" aria-hidden />
         </Link>
         <div className="min-w-0 flex-1">
-          <h1 className="text-xl font-semibold tracking-tight">{s.stockTitle}</h1>
+          <h1 className="text-xl font-semibold tracking-tight">
+            {s.stockTitle}
+          </h1>
           <p className="text-xs text-muted">{s.stockCount(items.length)}</p>
         </div>
       </div>
@@ -73,6 +95,14 @@ export default function StockPage() {
         onOpenChange={(open) => setSheet((prev) => ({ ...prev, open }))}
       />
 
+      <AddExpenseSheet
+        open={buy.open}
+        editing={null}
+        buying={buy.item}
+        onOpenChange={(open) => setBuy((prev) => ({ ...prev, open }))}
+        onSave={addCakeExpense}
+      />
+
       {visible.length === 0 ? (
         <Card className="flex-col items-center gap-2 px-4 py-8 text-center shadow-sm">
           <PackageIcon className="size-7 text-muted" aria-hidden />
@@ -82,53 +112,100 @@ export default function StockPage() {
         <ul className="flex flex-col gap-2">
           {visible.map((item) => (
             <li key={item.id}>
-              <Card className="flex-row items-center gap-2 p-3 shadow-sm">
-                <button
-                  type="button"
-                  aria-label={s.editStockAria(item.name)}
-                  onClick={() => openSheet(item)}
-                  className="min-h-11 min-w-0 flex-1 rounded-lg text-start outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-                >
-                  <span className="block truncate font-medium">{item.name}</span>
-                  {isLow(item) && (
-                    <span className="block text-xs font-medium text-destructive">
-                      {item.quantity === 0 ? s.stockOut : s.stockLow}
+              <Card className="gap-2 p-3 shadow-sm">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    aria-label={s.editStockAria(item.name)}
+                    onClick={() => openSheet(item)}
+                    className="min-h-11 min-w-0 flex-1 rounded-lg text-start outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                  >
+                    <span className="block truncate font-medium">
+                      {item.name}
                     </span>
-                  )}
-                </button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  aria-label={s.stockLessAria(item.name)}
-                  disabled={item.quantity === 0}
-                  onClick={() => step(item, -1)}
-                  className="size-11"
-                >
-                  <MinusIcon />
-                </Button>
-                <span className="w-16 text-center" aria-live="polite">
-                  <span className="block text-lg leading-6 font-semibold tabular-nums">
-                    {formatQuantity(item.quantity)}
+                    {isLow(item) && (
+                      <span className="block text-xs font-medium text-destructive">
+                        {item.quantity === 0 ? s.stockOut : s.stockLow}
+                      </span>
+                    )}
+                  </button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    aria-label={s.stockLessAria(item.name)}
+                    disabled={item.quantity === 0}
+                    onClick={() => step(item, -1)}
+                    className="size-11"
+                  >
+                    <MinusIcon />
+                  </Button>
+                  <span className="w-16 text-center" aria-live="polite">
+                    <span className="block text-lg leading-6 font-semibold tabular-nums">
+                      {formatQuantity(item.quantity)}
+                    </span>
+                    <span className="block text-xs text-muted">
+                      {STOCK_UNIT_META[item.unit].label}
+                    </span>
                   </span>
-                  <span className="block text-xs text-muted">
-                    {STOCK_UNIT_META[item.unit].label}
-                  </span>
-                </span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  aria-label={s.stockMoreAria(item.name)}
-                  onClick={() => step(item, 1)}
-                  className="size-11"
-                >
-                  <PlusIcon />
-                </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    aria-label={s.stockMoreAria(item.name)}
+                    onClick={() => step(item, 1)}
+                    className="size-11"
+                  >
+                    <PlusIcon />
+                  </Button>
+                </div>
+                <div className="flex items-center justify-between gap-2 border-t pt-2">
+                  <PurchaseSummary
+                    item={item}
+                    purchases={purchases.get(item.id)}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    aria-label={s.stockBuyAria(item.name)}
+                    onClick={() => setBuy({ open: true, item })}
+                    className="h-11 shrink-0 gap-1.5"
+                  >
+                    <ShoppingBasketIcon />
+                    {s.stockBuy}
+                  </Button>
+                </div>
               </Card>
             </li>
           ))}
         </ul>
       )}
     </div>
+  );
+}
+
+function PurchaseSummary({
+  item,
+  purchases,
+}: {
+  item: StockItem;
+  purchases: { last: CakeExpense; total: number } | undefined;
+}) {
+  if (!purchases) {
+    return <p className="text-xs text-muted">{s.stockNoPurchases}</p>;
+  }
+  return (
+    <p className="min-w-0 text-xs text-muted">
+      <span className="block">
+        {s.stockLastPrice}{" "}
+        <bdi dir="ltr">
+          {formatCakeAmount(pricePerStep(item, purchases.last))}
+        </bdi>{" "}
+        {STOCK_UNIT_META[item.unit].per}
+      </span>
+      <span className="block">
+        {s.stockTotalSpent}{" "}
+        <bdi dir="ltr">{formatCakeAmount(purchases.total)}</bdi>
+      </span>
+    </p>
   );
 }
 
