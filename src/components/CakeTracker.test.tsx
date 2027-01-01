@@ -1,12 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import AppShell from "./AppShell";
 import CakeTracker from "./CakeTracker";
 import { addCakeSale, addCakeType, setStoresUser } from "@/lib/store";
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
+
+/** The home page inside the app shell, which owns the "+" and the form. */
+function renderApp(props: { salePopupEnabled?: boolean } = {}) {
+  return render(
+    <AppShell {...props}>
+      <CakeTracker />
+    </AppShell>,
+  );
+}
 
 /** Logs a Chocolate cake sale through the real "רישום מכירה" form. */
 async function logChocolateSale(
@@ -45,14 +55,14 @@ describe("CakeTracker", () => {
   // "Log Sale", pick a cake type without saving, cancel, then edit the
   // existing (different) sale — and confirm the edit form shows *that*
   // sale's own cake type and price, not the cancelled attempt's. This is
-  // what actually exercises CakeTracker's `openSaleSheet` bumping its
+  // what actually exercises SaleSheetProvider's `openSaleSheet` bumping its
   // session counter on every open; a regression that dropped
   // `formKey={sheetSession}` from the AddSaleSheet call site would fail
   // here even though AddSaleSheet's own tests (which supply the formKey
   // change directly) would still pass.
   it("doesn't carry a cancelled sale's cake type/price into editing a different sale", async () => {
     const user = userEvent.setup();
-    render(<CakeTracker />);
+    renderApp();
 
     await user.click(screen.getByRole("button", { name: "רישום מכירה" }));
     await user.click(screen.getByRole("combobox", { name: "עוגה" }));
@@ -74,7 +84,7 @@ describe("CakeTracker", () => {
     // Pins the random pick to the first phrase.
     vi.spyOn(Math, "random").mockReturnValue(0);
     const user = userEvent.setup();
-    render(<CakeTracker salePopupEnabled />);
+    renderApp({ salePopupEnabled: true });
 
     await logChocolateSale(user, 60);
 
@@ -100,7 +110,7 @@ describe("CakeTracker", () => {
     // ruled out as repeats) the second of each.
     vi.spyOn(Math, "random").mockReturnValue(0);
     const user = userEvent.setup();
-    render(<CakeTracker salePopupEnabled />);
+    renderApp({ salePopupEnabled: true });
 
     await logChocolateSale(user, 1);
     const first = await screen.findByRole("dialog", { name: "יא מוסס זין" });
@@ -119,7 +129,7 @@ describe("CakeTracker", () => {
 
   it("doesn't pop the celebration up after editing an existing sale", async () => {
     const user = userEvent.setup();
-    render(<CakeTracker salePopupEnabled />);
+    renderApp({ salePopupEnabled: true });
 
     await user.click(screen.getByRole("button", { name: "עריכת מכירה" }));
     await user.click(screen.getByRole("button", { name: "שמירת שינויים" }));
@@ -133,7 +143,7 @@ describe("CakeTracker", () => {
   it("logs a new sale without any popup while the popup is switched off", async () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
     const user = userEvent.setup();
-    render(<CakeTracker />);
+    renderApp();
 
     await logChocolateSale(user, 3);
 

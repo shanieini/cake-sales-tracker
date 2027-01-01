@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import AppShell from "@/components/AppShell";
 import AuthGate from "@/components/AuthGate";
 import KeyboardInset from "@/components/KeyboardInset";
 import SplashOverlay from "@/components/SplashOverlay";
@@ -62,7 +63,9 @@ export default function RootLayout({
         {/* In the layout, so it plays once per document load and not on
             client-side navigations between pages. */}
         <SplashOverlay />
-        <AuthGate>{children}</AuthGate>
+        <AuthGate>
+          <AppShell>{children}</AppShell>
+        </AuthGate>
       </body>
     </html>
   );

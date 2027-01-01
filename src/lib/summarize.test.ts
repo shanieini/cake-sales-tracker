@@ -6,6 +6,7 @@ import {
   groupSalesByDay,
   saleTotal,
   summarizeByCakeType,
+  summarizeByCustomer,
   summarizeByMonth,
   summarizeByYear,
   summarizeCakeExpenses,
@@ -387,5 +388,24 @@ describe("summarizeCakeExpenses", () => {
       { category: "packaging", total: 90 },
       { category: "ingredients", total: 50 },
     ]);
+  });
+});
+
+describe("summarizeByCustomer", () => {
+  it("totals each customer's own sales and skips sales without one", () => {
+    const result = summarizeByCustomer([
+      makeSale({ customerId: "a", quantity: 2, pricePerUnit: 10.5, date: "2026-08-01" }),
+      makeSale({ customerId: "a", cakeType: "Lemon", pricePerUnit: 9, date: "2026-07-01" }),
+      makeSale({ customerId: "b", pricePerUnit: 5 }),
+      makeSale(),
+    ]);
+    expect([...result.keys()]).toEqual(["a", "b"]);
+    expect(result.get("a")).toEqual({
+      total: 30,
+      orders: 2,
+      average: 15,
+      lastDate: "2026-08-01",
+      topSeller: { cakeType: "Chocolate cake", quantity: 2 },
+    });
   });
 });

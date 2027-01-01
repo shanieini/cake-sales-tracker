@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { getSupabaseClient } from "./supabase/client";
-import type { CakeExpense, CakeSale, CakeType } from "./types";
+import type { CakeExpense, CakeSale, CakeType, Customer } from "./types";
 
 function makeId(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -14,9 +14,9 @@ function makeId(): string {
  * A Supabase-backed list, exposed as a `useSyncExternalStore` store (the
  * same shape every store in this app uses) so every reader anywhere in the
  * tree re-renders on any add/update/delete — no prop-drilling, no context
- * provider. Sales, cake types, and expenses are all just "a list of
+ * provider. Sales, cake types, expenses, and customers are all just "a list of
  * objects with an id" scoped to one Supabase table each, so this one
- * factory covers all three instead of duplicating the fetch/write/
+ * factory covers them all instead of duplicating the fetch/write/
  * subscribe plumbing per list.
  *
  * Row-level security (see `supabase/schema.sql`) scopes every query to the
@@ -29,9 +29,13 @@ function createListStore<T extends { id: string }>(
   table: string,
   toRow: (item: T, userId: string) => Record<string, unknown>,
   fromRow: (row: Record<string, unknown>) => T,
+  /** Last chance to adjust an item (or wait for something) before it's sent. */
+  beforeWrite: (item: T) => Promise<T> = async (item) => item,
 ) {
   let cache: T[] = [];
   let userId: string | null = null;
+  let loaded = false;
+  const pendingAdds = new Map<string, Promise<boolean>>();
   const listeners = new Set<() => void>();
 
   function notify() {
@@ -58,8 +62,10 @@ function createListStore<T extends { id: string }>(
     // The user may have signed out (or switched accounts) while this was
     // in flight — don't clobber the current cache with a stale response.
     if (userId !== uid) return;
+    loaded = true;
     if (error) {
       console.error(`Failed to load ${table}`, error);
+      notify();
       return;
     }
     write((data ?? []).map(fromRow));
@@ -68,6 +74,7 @@ function createListStore<T extends { id: string }>(
   /** Called from `auth.ts` (via `setStoresUser`) on every sign-in/out. */
   function setUser(nextUserId: string | null) {
     userId = nextUserId;
+    loaded = false;
     if (nextUserId) void refresh();
     else write([]);
   }
@@ -92,20 +99,43 @@ function createListStore<T extends { id: string }>(
     return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   }
 
+  /** Whether the first fetch has finished, for pages that must tell "no such
+   * item" apart from "not here yet". */
+  function useLoaded(): boolean {
+    return useSyncExternalStore(
+      subscribe,
+      () => loaded,
+      () => false,
+    );
+  }
+
+  /** Resolves once an `add()` still in flight for this id settles: `false`
+   * if it failed, `true` otherwise (including when nothing is in flight). */
+  function whenAdded(id: string): Promise<boolean> {
+    return pendingAdds.get(id) ?? Promise.resolve(true);
+  }
+
+  /** Changes the cache only, to mirror something the database did itself. */
+  function patchCache(patch: (item: T) => T): void {
+    write(cache.map(patch));
+  }
+
   function add(input: Omit<T, "id">): T {
     const item = { ...input, id: makeId() } as T;
     write([...cache, item]);
     const uid = userId;
     if (uid) {
       const supabase = getSupabaseClient();
-      void supabase
-        .from(table)
-        .insert(toRow(item, uid))
-        .then(({ error }) => {
-          if (!error) return;
-          console.error(`Failed to save to ${table}`, error);
-          write(cache.filter((existing) => existing.id !== item.id));
-        });
+      const save = async () => {
+        const row = toRow(await beforeWrite(item), uid);
+        const { error } = await supabase.from(table).insert(row);
+        pendingAdds.delete(item.id);
+        if (!error) return true;
+        console.error(`Failed to save to ${table}`, error);
+        write(cache.filter((existing) => existing.id !== item.id));
+        return false;
+      };
+      pendingAdds.set(item.id, save());
     }
     return item;
   }
@@ -120,10 +150,10 @@ function createListStore<T extends { id: string }>(
     const updated = next.find((item) => item.id === id);
     if (uid && updated) {
       const supabase = getSupabaseClient();
-      void supabase
-        .from(table)
-        .update(toRow(updated, uid))
-        .eq("id", id)
+      void beforeWrite(updated)
+        .then((ready) =>
+          supabase.from(table).update(toRow(ready, uid)).eq("id", id),
+        )
         .then(({ error }) => {
           if (!error) return;
           console.error(`Failed to update ${table}`, error);
@@ -132,7 +162,7 @@ function createListStore<T extends { id: string }>(
     }
   }
 
-  function remove(id: string): void {
+  function remove(id: string, onRemoved?: () => void): void {
     const previous = cache;
     write(cache.filter((item) => item.id !== id));
     const uid = userId;
@@ -143,14 +173,28 @@ function createListStore<T extends { id: string }>(
         .delete()
         .eq("id", id)
         .then(({ error }) => {
-          if (!error) return;
+          if (!error) {
+            onRemoved?.();
+            return;
+          }
           console.error(`Failed to delete from ${table}`, error);
           write(previous);
         });
+    } else {
+      onRemoved?.();
     }
   }
 
-  return { useItems, add, update, remove, setUser };
+  return {
+    useItems,
+    useLoaded,
+    add,
+    update,
+    remove,
+    whenAdded,
+    patchCache,
+    setUser,
+  };
 }
 
 export type CakeSaleInput = Omit<CakeSale, "id" | "createdAt">;
@@ -166,6 +210,10 @@ function saleToRow(sale: CakeSale, userId: string): Record<string, unknown> {
     payment_method: sale.paymentMethod ?? null,
     note: sale.note ?? null,
     created_at: sale.createdAt,
+    // Left out unless there's a customer to link (or `null`, to unlink one),
+    // so plain sales keep saving even against a database where
+    // supabase/add-customers.sql hasn't been run yet.
+    ...(sale.customerId !== undefined && { customer_id: sale.customerId }),
   };
 }
 
@@ -179,11 +227,79 @@ function rowToSale(row: Record<string, unknown>): CakeSale {
     paymentMethod:
       (row.payment_method as CakeSale["paymentMethod"]) ?? undefined,
     note: (row.note as string | null) ?? undefined,
+    customerId: (row.customer_id as string | null) ?? undefined,
     createdAt: row.created_at as string,
   };
 }
 
-const salesStore = createListStore<CakeSale>("cake_sales", saleToRow, rowToSale);
+export type CustomerInput = Omit<Customer, "id" | "createdAt">;
+
+function customerToRow(
+  customer: Customer,
+  userId: string,
+): Record<string, unknown> {
+  return {
+    id: customer.id,
+    user_id: userId,
+    name: customer.name,
+    phone: customer.phone ?? null,
+    note: customer.note ?? null,
+    created_at: customer.createdAt,
+  };
+}
+
+function rowToCustomer(row: Record<string, unknown>): Customer {
+  return {
+    id: row.id as string,
+    name: row.name as string,
+    phone: (row.phone as string | null) ?? undefined,
+    note: (row.note as string | null) ?? undefined,
+    createdAt: row.created_at as string,
+  };
+}
+
+const customersStore = createListStore<Customer>(
+  "cake_customers",
+  customerToRow,
+  rowToCustomer,
+);
+
+export const useCustomers = customersStore.useItems;
+export const useCustomersLoaded = customersStore.useLoaded;
+
+export function addCustomer(input: CustomerInput): Customer {
+  return customersStore.add({ ...input, createdAt: new Date().toISOString() });
+}
+
+export function updateCustomer(id: string, input: CustomerInput): void {
+  customersStore.update(id, input);
+}
+
+export function deleteCustomer(id: string): void {
+  // The database unlinks the customer's sales itself (`on delete set null`);
+  // this mirrors that in the cache, so a later edit of one of those sales
+  // doesn't send back an id that no longer exists.
+  customersStore.remove(id, () =>
+    salesStore.patchCache((sale) =>
+      sale.customerId === id ? { ...sale, customerId: undefined } : sale,
+    ),
+  );
+}
+
+const salesStore = createListStore<CakeSale>(
+  "cake_sales",
+  saleToRow,
+  rowToSale,
+  // A customer added from inside the sale form may still be on its way to the
+  // database when the sale is saved, and the foreign key would reject the
+  // sale. Wait for it, and if it failed, keep the sale without the link
+  // rather than losing the sale too.
+  async (sale) => {
+    if (!sale.customerId) return sale;
+    const saved = await customersStore.whenAdded(sale.customerId);
+    return saved ? sale : { ...sale, customerId: undefined };
+  },
+);
 
 export const useCakeSales = salesStore.useItems;
 
@@ -291,4 +407,5 @@ export function setStoresUser(userId: string | null): void {
   salesStore.setUser(userId);
   typesStore.setUser(userId);
   expensesStore.setUser(userId);
+  customersStore.setUser(userId);
 }
